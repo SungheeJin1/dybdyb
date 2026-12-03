@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadConfig, missingSettings } from '../src/config.js';
 import {
+  baselineReason,
+  previousStatuses,
   extractSubmissions,
   findNew,
   matchesTarget,
   normalizeName,
   selectMatches,
+  statusFilterKey,
   submissionKey,
   submissionStatus,
 } from '../src/match.js';
@@ -84,7 +87,8 @@ test('알림 문구', () => {
 test('설정 읽기와 누락 확인', () => {
   const cfg = loadConfig({ TARGET_NAMES: '홍길동, 2026-102\n김철수', NTFY_TOPIC: 't', WIX_EMAIL: 'a@b.c', WIX_PASSWORD: 'p' });
   assert.deepEqual(cfg.targets, ['홍길동', '2026-102', '김철수']);
-  assert.deepEqual(cfg.statuses, ['SUBMITTED']);
+  assert.deepEqual(cfg.statuses, ['ALL']);
+  assert.deepEqual(loadConfig({ WATCH_STATUSES: 'submitted' }).statuses, ['SUBMITTED']);
   assert.equal(cfg.clickUrl, 'x-safari-https://consultingdyb.wixstudio.com/interview');
   assert.equal(loadConfig({ CLICK_URL: 'https://a.b' }).clickUrl, 'https://a.b');
   assert.deepEqual(missingSettings(cfg), []);
@@ -95,4 +99,25 @@ test('설정 읽기와 누락 확인', () => {
   assert.equal(loadConfig({ NTFY_TOPIC: 't' }).stateSecret, 't');
   assert.equal(loadConfig({ NTFY_TOPIC: 't', WIX_PASSWORD: 'p' }).stateSecret, 'p');
   assert.match(missingSettings(loadConfig({ ...process.env, NTFY_TOPIC: 't', WIX_EMAIL: 'a', WIX_PASSWORD: 'b', TARGET_NAMES: 'x', WATCH_STATUSES: 'nope' })).join(), /알 수 없는 값/);
+});
+
+test('상태와 상관없이(ALL) 이름만 맞으면 대상: 재제출 요청·과제 완료도 포함', () => {
+  const extra = [
+    { _id: 'f6', title: '재제출', studentName: '홍길동', attemptNo: 2, status: 'SUBMITTED', revisionRequired: true, submittedAt: '2026-12-03T01:00:00Z' },
+    { _id: 'g7', title: '완료된 과제', studentName: '홍길동', attemptNo: 1, status: 'COMPLETED', submittedAt: '2026-12-03T02:00:00Z' },
+    { _id: 'h8', title: '다른 학생', studentName: '이영희', attemptNo: 1, status: 'SUBMITTED', submittedAt: '2026-12-03T03:00:00Z' },
+  ];
+  const m = selectMatches(extra, loadConfig({ TARGET_NAMES: '홍길동' }));
+  assert.deepEqual(m.map((s) => s._id), ['f6', 'g7']);
+});
+
+test('처음 실행이나 알림 대상 상태가 바뀌면 알림 없이 기록만', () => {
+  assert.equal(baselineReason({ initializedAt: null }, ['ALL']), 'first');
+  // 예전 상태 파일(statusFilter 없음)이나 조건을 바꾼 경우
+  assert.equal(baselineReason({ initializedAt: 'x' }, ['ALL']), 'filter-changed');
+  assert.equal(baselineReason({ initializedAt: 'x', statusFilter: 'SUBMITTED' }, ['ALL']), 'filter-changed');
+  assert.equal(baselineReason({ initializedAt: 'x', statusFilter: 'ALL' }, ['ALL']), null);
+  assert.deepEqual(previousStatuses({}), ['SUBMITTED']);
+  assert.deepEqual(previousStatuses({ statusFilter: 'COMPLETED,SUBMITTED' }), ['COMPLETED', 'SUBMITTED']);
+  assert.equal(statusFilterKey(['SUBMITTED', 'COMPLETED', 'SUBMITTED']), 'COMPLETED,SUBMITTED');
 });

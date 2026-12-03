@@ -10,7 +10,7 @@
 상태: 제출 완료(피드백 대기 중)
 ```
 
-## 현재 운영 상태 (2026-11-28 기준)
+## 현재 운영 상태 (2026-12-03 기준)
 
 새 Claude 세션에서 이어서 작업할 때 먼저 읽을 부분입니다. 아래 1~6단계 설정은 **이미 모두 끝난 상태**입니다.
 
@@ -22,15 +22,16 @@
 | 사이트 로그인 | 계정이 Google 로그인 전용이라 **cookie 방식**(`WIX_COOKIES`)을 씁니다. `WIX_EMAIL`/`WIX_PASSWORD`는 없습니다. cookie가 실제로 만료되면 2번 연속 실패 뒤 폰으로 "로그인이 풀렸습니다" 알림이 옵니다. 그러면 2-B로 다시 복사해 `WIX_COOKIES`만 바꿉니다 |
 | 알림 | **Bark**(`BARK_KEY`)와 **ntfy**(`NTFY_TOPIC`) 둘 다로 보냅니다. ntfy iOS 앱은 잠금 화면에 안 뜰 때가 있어 Bark를 주로 봅니다. 알림을 누르면 Safari로 사이트가 열립니다(`x-safari-https://`) |
 | 감시 대상 | Secret `TARGET_NAMES`(학생 4명). 값은 GitHub에서 다시 볼 수 없습니다. **test-notify**로 실행하면 폰 알림에 대상 이름이 나옵니다 |
-| 알림 조건 | 검토 상태 '제출 완료(피드백 대기 중)'인 새 제출만. 한 번 확인에 2건 이상이면 한 알림으로 묶습니다(폰이 꺼져 있으면 iOS가 마지막 1건만 전달하기 때문) |
+| 알림 조건 | **검토 상태와 상관없이** 감시 대상 학생의 새 제출이면 모두(제출 완료·재제출 요청·최종 피드백 도착·과제 완료). 같은 제출의 상태만 바뀐 것은 다시 알리지 않고, 재제출(차수·제출 시각이 바뀜)은 새 제출로 알립니다. 상태 조건을 바꾸면 그 다음 실행 한 번은 목록을 알림 없이 다시 기록하고 "알림 조건 변경" 알림을 보냅니다. 한 번 확인에 2건 이상이면 한 알림으로 묶습니다(폰이 꺼져 있으면 iOS가 마지막 1건만 전달하기 때문) |
 | 상태 저장 | 알린 제출 목록과 로그인 세션은 Actions 캐시(`.state/state.bin`)에 암호화해 저장합니다. 키는 `NTFY_TOPIC`에서 만듭니다(`STATE_SECRET`·`WIX_PASSWORD`가 없으므로). `NTFY_TOPIC`을 바꾸면 상태가 초기화되어 그때 목록에 있는 제출은 알림 없이 다시 기록됩니다 |
 | Claude 작업 환경 | Claude Code 클라우드 세션은 환경 **`dybdyb`**로 시작해야 Wix 사이트와 관련 주소에 접속할 수 있습니다 |
-| 개발 브랜치 | `claude/friendly-cori-g8wtxu`에서 작업한 뒤 PR로 `main`에 합칩니다 |
+| 개발 브랜치 | 세션마다 지정된 `claude/...` 브랜치에서 작업한 뒤 PR로 `main`에 합칩니다 |
 
 이력 요약
 - 11/24 처음 설치. Google 로그인 전용 계정이라 이메일 방식이 실패해서 cookie 방식을 추가했습니다.
 - 11/26 cookie 방식으로 정상 동작을 확인했습니다. GitHub `schedule`이 돌지 않아 11/27부터 cron-job.org로 실행합니다.
 - 11/28 사이트가 가끔 목록 없이 응답하거나 잠깐 로그아웃처럼 보이는 경우가 있어, 같은 실행 안에서 한 번 더 시도하도록 고쳤습니다.
+- 12/3 쉬는 시간에 올라온 5건이 알림 없이 지나갔습니다. 상태 기록은 정상이었고, 5건이 '제출 완료(피드백 대기 중)'로 분류되지 않아 조건에서 빠진 것으로 보입니다(로그상 조건에 맞는 제출 수가 늘지 않음). 그래서 기본값을 "상태와 상관없이 이름만 맞으면 알림"(`ALL`)으로 바꿨습니다.
 
 ---
 
@@ -163,7 +164,7 @@ GitHub의 자동 실행은 `main` 브랜치에 있는 설정만 돌립니다.
 | 지금 넣어 둔 학생 이름 확인 | Secret 값은 GitHub에서 다시 볼 수 없습니다. **Actions** → **학생 제출 알림** → **Run workflow** → **test-notify**로 실행하면 폰 알림에 감시 대상 이름이 나옵니다 |
 | 학생 바꾸기·추가 | **Settings** → **Secrets and variables** → **Actions** → `TARGET_NAMES` 줄 오른쪽 **✏(연필)** → 새 값 입력 → **Update secret** |
 | 로그인 cookie 새로 넣기 | 2-B를 다시 하고 → 같은 화면 `WIX_COOKIES`의 **✏** → 붙여 넣기 → **Update secret** |
-| 다른 검토 상태도 알림 받기 | 같은 화면 **Variables** 탭 → **New repository variable** → Name `WATCH_STATUSES`, Value 예: `SUBMITTED, REVISION_REQUESTED` (전부: `ALL`) → **Add variable** |
+| 특정 검토 상태만 알림 받기 | 기본은 상태와 상관없이 모두(`ALL`)입니다. 줄이려면 같은 화면 **Variables** 탭 → **New repository variable** → Name `WATCH_STATUSES`, Value 예: `SUBMITTED` 또는 `SUBMITTED, REVISION_REQUESTED` → **Add variable** |
 | 알림을 눌렀을 때 여는 주소 바꾸기 | 기본은 Safari로 사이트를 엽니다(`x-safari-https://...`, iOS 17 이상). 다른 주소로 바꾸려면 **Variables** 탭 → **New repository variable** → Name `CLICK_URL`, Value 원하는 주소 → **Add variable** |
 | 잠시 끄기 / 다시 켜기 | **Actions** → **학생 제출 알림** → 오른쪽 위 **⋯** → **Disable workflow** / **Enable workflow** |
 | 확인 시간·간격 바꾸기 | cron-job.org → 작업(`dyb 알림`) → **EDIT** → **Execution schedule**의 **Hours** / **Minutes** 선택 바꾸기 → **SAVE** |
@@ -198,7 +199,7 @@ GitHub 자체 예약 기능은 이 저장소에서 거의 돌지 않아서 쓰�
 
 1. GitHub Actions가 Chrome을 열어 사이트에 접속합니다. 지난번 로그인 상태(또는 `WIX_COOKIES`)를 씁니다. 이메일 방식이면 로그인이 풀렸을 때 다시 로그인합니다.
 2. 사이트가 '학생 피드백' 표를 그릴 때 받는 데이터(`adminList`)를 그대로 읽습니다. 표 행 아래 회색 글씨의 **학생 이름 · 학생 번호**와 같은 값입니다.
-3. 학생 이름이나 학생 번호가 `TARGET_NAMES`와 같고, 상태가 **제출 완료(피드백 대기 중)** 이면서 아직 알리지 않은 제출이면 [ntfy](https://ntfy.sh)로 푸시를 보냅니다.
+3. 학생 이름이나 학생 번호가 `TARGET_NAMES`와 같고, 아직 알리지 않은 제출이면(검토 상태는 따지지 않음, `WATCH_STATUSES`로 좁힐 수 있음) [ntfy](https://ntfy.sh)로 푸시를 보냅니다.
    - 과제명에 이름이 들어 있어도 학생 이름이 다르면 알리지 않습니다.
    - 재제출(2차, 3차…)은 새 제출로 봅니다.
    - 한 번 확인에서 새 제출이 2건 이상이면 한 알림에 묶어 보냅니다. 폰이 꺼져 있던 동안 알림이 여러 개 오면 iPhone은 마지막 1개만 받기 때문입니다.

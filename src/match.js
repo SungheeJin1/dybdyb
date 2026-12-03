@@ -49,6 +49,24 @@ export function selectMatches(submissions, { targets, statuses }) {
     .filter((s) => matchesTarget(s, targets));
 }
 
+// 상태 저장에 남기는 '어떤 검토 상태를 알리는지' 표시. 이 값이 바뀌면 기존 목록을 다시 기록합니다.
+export function statusFilterKey(statuses) {
+  return [...new Set(statuses)].sort().join(',');
+}
+
+// 알림 없이 지금 목록을 기록만 해야 하는 경우: 처음 실행이거나, 알림 대상 상태가 바뀐 경우.
+// 상태 조건을 넓히면 예전 제출(과제 완료 등)이 한꺼번에 '새 제출'로 보이므로 그 한 번은 기록만 합니다.
+export function baselineReason(state, statuses) {
+  if (!state.initializedAt) return 'first';
+  if (state.statusFilter !== statusFilterKey(statuses)) return 'filter-changed';
+  return null;
+}
+
+// 지난 실행까지 쓰던 상태 조건. 예전 상태 파일에는 기록이 없으므로 그때 기본값(SUBMITTED)으로 봅니다.
+export function previousStatuses(state) {
+  return state.statusFilter ? state.statusFilter.split(',') : ['SUBMITTED'];
+}
+
 export function findNew(matches, seen = {}) {
   return matches
     .filter((s) => !seen[submissionKey(s)])
