@@ -24,8 +24,9 @@ export function loadConfig(env = process.env) {
     cookies: (env.WIX_COOKIES || '').trim(),
     // 이름 또는 학생 번호(예: 2026-101). 쉼표나 줄바꿈으로 여러 명.
     targets: splitList(env.TARGET_NAMES),
-    // 알림 대상 검토 상태. 기본은 '제출 완료(피드백 대기 중)'.
-    statuses: splitList(env.WATCH_STATUSES || 'SUBMITTED').map((s) => s.toUpperCase()),
+    // 알림 대상 검토 상태. 기본은 ALL(상태와 상관없이 대상 학생의 새 제출이면 모두 알림).
+    // 예: 'SUBMITTED'로 두면 '제출 완료(피드백 대기 중)'만 알립니다.
+    statuses: splitList(env.WATCH_STATUSES || 'ALL').map((s) => s.toUpperCase()),
     ntfy: {
       server: (env.NTFY_SERVER || 'https://ntfy.sh').trim().replace(/\/+$/, ''),
       topic: (env.NTFY_TOPIC || '').trim(),

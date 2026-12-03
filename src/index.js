@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 한 번 실행: 사이트 확인 → 대상 학생의 새 제출이 있으면 ntfy 푸시 → 상태 저장.
+// 한 번 실행: 사이트 확인 → 대상 학생의 새 제출이 있으면 푸시(Bark·ntfy) → 상태 저장.
 //
 //   node src/index.js                 일반 실행
 //   node src/index.js --dry-run       푸시를 보내지 않고 건수만 확인(상태도 저장 안 함)
@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { loadConfig, missingSettings } from './config.js';
 import { parseCookies } from './cookies.js';
-import { findNew, selectMatches, submissionKey } from './match.js';
+import { baselineReason, findNew, previousStatuses, selectMatches, statusFilterKey, submissionKey } from './match.js';
 import { formatDigest, formatSubmission, sendPush } from './notify.js';
 import { LoginError, fetchSubmissions } from './site.js';
 import { loadState, pruneSeen, saveState } from './state.js';
@@ -69,8 +69,10 @@ async function run(cfg, { dryRun, verbose }) {
     state.storageState = storageState;
 
     const matches = selectMatches(submissions, cfg);
-    const firstRun = !state.initializedAt;
-    const fresh = firstRun && !cfg.notifyExisting ? [] : findNew(matches, state.seen);
+    const baseline = cfg.notifyExisting ? null : baselineReason(state, cfg.statuses);
+    // 조건이 바뀐 실행에서도 예전 조건으로 원래 알렸어야 할 새 제출은 그대로 알립니다.
+    const fresh =
+      baseline === 'first' ? [] : findNew(baseline ? selectMatches(submissions, { ...cfg, statuses: previousStatuses(state) }) : matches, state.seen);
     // 로그에는 이름·과제명을 남기지 않습니다(건수만).
     log.info(`학생 피드백 ${submissions.length}건 중 조건에 맞는 제출 ${matches.length}건, 새 제출 ${fresh.length}건`);
     if (verbose) for (const s of matches) log.info(' -', s.studentName, s.studentNo, s.title, s.status);
@@ -80,17 +82,24 @@ async function run(cfg, { dryRun, verbose }) {
       return;
     }
 
-    if (firstRun && !cfg.notifyExisting) {
-      for (const s of matches) state.seen[submissionKey(s)] = now;
-      state.initializedAt = now;
+    const statusText = cfg.statuses.includes('ALL') ? '상태와 상관없이' : `검토 상태 ${cfg.statuses.join(', ')}인`;
+    if (baseline) {
+      const freshKeys = new Set(fresh.map(submissionKey));
+      for (const s of matches) if (!freshKeys.has(submissionKey(s))) state.seen[submissionKey(s)] = now;
+      state.initializedAt ||= now;
+      if (baseline === 'filter-changed') log.info('알림 대상 상태가 바뀌어 지금 목록을 알림 없이 다시 기록했습니다.');
       await sendPush(cfg, {
-        title: '학생 제출 알림 시작',
-        message: `대상 ${cfg.targets.length}명 감시를 시작합니다. 지금 목록에 있는 제출 ${matches.length}건은 알림 없이 기록했고, 앞으로 새로 제출하면 알려드립니다.`,
+        title: baseline === 'first' ? '학생 제출 알림 시작' : '학생 제출 알림 조건 변경',
+        message:
+          baseline === 'first'
+            ? `대상 ${cfg.targets.length}명 감시를 시작합니다. 지금 목록에 있는 제출 ${matches.length}건은 알림 없이 기록했고, 앞으로 ${statusText} 새로 제출하면 알려드립니다.`
+            : `알림 조건이 바뀌었습니다. 지금 목록에 있던 대상 학생 제출 ${matches.length - freshKeys.size}건은 알림 없이 기록했고, 앞으로 ${statusText} 새로 제출하면 알려드립니다.`,
         tags: ['white_check_mark'],
         priority: 3,
         click: cfg.clickUrl,
       });
-    } else if (fresh.length > MAX_SEPARATE_PUSHES) {
+    }
+    if (fresh.length > MAX_SEPARATE_PUSHES) {
       await sendPush(cfg, formatDigest(fresh, cfg.clickUrl));
       for (const s of fresh) state.seen[submissionKey(s)] = now;
     } else {
@@ -100,6 +109,7 @@ async function run(cfg, { dryRun, verbose }) {
       }
     }
     state.initializedAt ||= now;
+    state.statusFilter = statusFilterKey(cfg.statuses);
     state.seen = pruneSeen(state.seen, matches.map(submissionKey));
     state.lastErrorNotifiedAt = null;
     state.failures = 0;
