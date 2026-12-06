@@ -9,5 +9,11 @@ if (!path || !key) {
   console.error('사용법: ENLIST_KEY=... node src/enlist-read.js <enlist.bin> [since]');
   process.exit(2);
 }
+if (since && Number.isNaN(Date.parse(since))) {
+  console.error(`since 값이 올바른 시각이 아닙니다: ${since}`);
+  process.exit(2);
+}
+// since는 고정된 시작 시각입니다(마지막 실행 시각이 아님). 늦게 올라온 제출도 다음 실행에서 들어가고,
+// 같은 제출은 doc_id가 같아 중복되지 않습니다.
 const items = await readEnlist(path, key);
 console.log(JSON.stringify(toBoardRows(items, since), null, 1));
