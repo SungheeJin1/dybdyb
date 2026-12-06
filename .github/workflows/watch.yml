@@ -19,7 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  # contents: write 는 도장판 목록(enlist-data 브랜치)을 올릴 때만 씁니다.
+  contents: write
 
 jobs:
   watch:
@@ -43,6 +44,16 @@ jobs:
           key: dyb-watch-state-${{ github.run_id }}
           restore-keys: dyb-watch-state-
 
+      # 도장판 목록: 지난번 파일을 받아 두면 프로그램이 내용이 바뀌었을 때만 새로 씁니다.
+      - name: 도장판 목록 불러오기
+        if: (inputs.mode || 'run') == 'run'
+        run: |
+          mkdir -p .enlist
+          if git fetch -q --depth=1 origin enlist-data 2>/dev/null; then
+            git show FETCH_HEAD:enlist.bin > .enlist/enlist.bin || rm -f .enlist/enlist.bin
+          fi
+          sha256sum .enlist/enlist.bin 2>/dev/null > .enlist/before.sha || true
+
       # 로그는 공개 저장소에서 누구나 볼 수 있으므로 프로그램은 건수만 출력합니다.
       # Secret 값은 GitHub가 로그에서 자동으로 *** 로 가립니다.
       - name: 학생 피드백 확인
@@ -56,6 +67,9 @@ jobs:
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           TARGET_NAMES: ${{ secrets.TARGET_NAMES }}
           STATE_SECRET: ${{ secrets.STATE_SECRET }}
+          ENLIST_NAMES: ${{ secrets.ENLIST_NAMES }}
+          ENLIST_KEY: ${{ secrets.ENLIST_KEY }}
+          ENLIST_OUT: .enlist/enlist.bin
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           WATCH_STATUSES: ${{ vars.WATCH_STATUSES }}
           NOTIFY_EXISTING: ${{ vars.NOTIFY_EXISTING }}
@@ -69,6 +83,25 @@ jobs:
             dry-run)     node src/index.js --dry-run ;;
             *)           node src/index.js ;;
           esac
+
+      # 파일이 바뀌었을 때만 enlist-data 브랜치를 커밋 1개짜리로 덮어씁니다(기록이 쌓이지 않게).
+      - name: 도장판 목록 올리기
+        if: always() && (inputs.mode || 'run') == 'run' && hashFiles('.enlist/enlist.bin') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if sha256sum -c --status .enlist/before.sha 2>/dev/null; then echo '변화 없음'; exit 0; fi
+          tmp=$(mktemp -d)
+          cp .enlist/enlist.bin "$tmp/"
+          cd "$tmp"
+          git init -q -b enlist-data
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            add enlist.bin
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m 'Update encrypted enlist list'
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" enlist-data
+          echo '도장판 목록을 올렸습니다.'
 
       - name: 상태 저장
         if: always() && hashFiles('.state/state.bin') != ''

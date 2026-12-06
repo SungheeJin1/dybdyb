@@ -14,6 +14,7 @@ import { baselineReason, findNew, previousStatuses, selectMatches, statusFilterK
 import { formatDigest, formatSubmission, sendPush } from './notify.js';
 import { LoginError, fetchSubmissions } from './site.js';
 import { loadState, pruneSeen, saveState } from './state.js';
+import { selectEnlist, toEnlistItems, writeEnlist } from './enlist.js';
 
 const args = new Set(process.argv.slice(2));
 const log = {
@@ -82,6 +83,8 @@ async function run(cfg, { dryRun, verbose }) {
       return;
     }
 
+    await exportEnlist(cfg, submissions);
+
     const statusText = cfg.statuses.includes('ALL') ? '상태와 상관없이' : `검토 상태 ${cfg.statuses.join(', ')}인`;
     if (baseline) {
       const freshKeys = new Set(fresh.map(submissionKey));
@@ -138,6 +141,19 @@ function startingSession(cfg, state) {
   log.info(`WIX_COOKIES에서 쿠키 ${cookies.length}개를 불러왔습니다.`);
   state.cookieSecretHash = hash;
   return { cookies, origins: [] };
+}
+
+// 도장판 목록 내보내기. 실패해도 알림 기능에는 영향을 주지 않습니다(로그에는 건수만).
+async function exportEnlist(cfg, submissions) {
+  const { names, key, out } = cfg.enlist;
+  if (!names.length || !key || !out) return;
+  try {
+    const items = toEnlistItems(selectEnlist(submissions, names), names);
+    const changed = await writeEnlist(out, key, items);
+    log.info(`도장판 목록 ${items.length}건${changed ? ' (바뀜, 파일 갱신)' : ' (변화 없음)'}`);
+  } catch (err) {
+    log.warn(`도장판 목록을 내보내지 못했습니다: ${err.message}`);
+  }
 }
 
 // 일시적인 오류 한 번으로는 알리지 않습니다.
