@@ -13,8 +13,8 @@ import { extractSubmissions } from './match.js';
 
 const ADMIN_LIST_RE = /\/_webMethods\/.*\/(?:teacherAdminList|adminList)\.ajax(?:[?#]|$)/;
 const SEL = {
-  navLogin: '#navLogin', // 로그아웃 상태: '로그인', 로그인 상태: '내 계정'
-  navFeedback: '#navF', // 선생님: '학생 피드백', 학생: '내 피드백'
+  navLogin: '#navLogin', // 로그아웃: 'Log In'(예전 '로그인'), 로그인: 'My Account'(예전 '내 계정')
+  navFeedback: '#navF', // 선생님: 'Student Feedback'(예전 '학생 피드백'), 학생: 'My Feedback'(예전 '내 피드백')
   email: 'input[data-hook="login-email-input"]',
   password: 'input[data-hook="login-password-input"]',
   submit: 'button[data-hook="login-submit-button"]',
@@ -30,6 +30,19 @@ export class LoginError extends Error {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 사이트 메뉴 글자(2026-12 영어로 바뀜). 한국어·영어 둘 다 인정합니다.
+export const isLoggedInLabel = (t) => /내\s*계정|my\s*account/i.test(String(t));
+export const isLoggedOutLabel = (t) => /로그인|log\s*-?\s*in|sign\s*in/i.test(String(t)) && !isLoggedInLabel(t);
+export const isTeacherFeedbackLabel = (t) => /학생\s*피드백|student\s*feedback/i.test(String(t));
+export const isStudentFeedbackLabel = (t) => /내\s*피드백|my\s*feedback/i.test(String(t));
+
+// adminList는 이제 여러 용도(mode)로 불리므로, 제출 목록이 든 응답(또는 오류 응답)만 씁니다.
+export function isSubmissionsResponse(status, body) {
+  if (status >= 400) return true;
+  const data = body && typeof body === 'object' && 'result' in body ? body.result : body;
+  return Boolean(data && (Array.isArray(data.submissions) || data.__dybFailure));
+}
+
 function collectAdminList(page) {
   let latest = null;
   const waiters = new Set();
@@ -41,6 +54,7 @@ function collectAdminList(page) {
     } catch {
       body = null;
     }
+    if (!isSubmissionsResponse(res.status(), body)) return;
     latest = { status: res.status(), body };
     for (const done of waiters) done(latest);
     waiters.clear();
@@ -98,17 +112,17 @@ async function detectLogin(app, timeoutMs = 30000) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
     const label = await textOf(app, SEL.navLogin);
-    if (label.includes('내 계정')) return true;
+    if (isLoggedInLabel(label)) return true;
     let initReceived = null;
     try {
       initReceived = await app.evaluate(() => (typeof readyReceived === 'undefined' ? null : readyReceived === true));
     } catch {
       initReceived = null;
     }
-    if (initReceived === true && label.includes('로그인')) return false;
+    if (initReceived === true && isLoggedOutLabel(label)) return false;
     await sleep(500);
   }
-  return (await textOf(app, SEL.navLogin)).includes('내 계정');
+  return isLoggedInLabel(await textOf(app, SEL.navLogin));
 }
 
 async function login(page, app, cfg, log) {
@@ -209,7 +223,7 @@ export async function fetchSubmissions(cfg, { storageState = null, log = console
       }
       return '';
     })();
-    if (feedbackLabel && !feedbackLabel.includes('학생 피드백')) {
+    if (feedbackLabel && isStudentFeedbackLabel(feedbackLabel) && !isTeacherFeedbackLabel(feedbackLabel)) {
       throw new Error('이 계정에는 학생 피드백 메뉴가 없습니다. 선생님(관리자) 계정으로 설정하세요.');
     }
 
