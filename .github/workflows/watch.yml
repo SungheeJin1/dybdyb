@@ -13,6 +13,11 @@ on:
           - run
           - test-notify
           - dry-run
+          - resend
+      since:
+        description: 'resend일 때: 이 시각 이후 제출을 다시 보냄 (예: 2026-12-16T00:00:00+09:00)'
+        type: string
+        default: ''
 
 concurrency:
   group: dyb-watch
@@ -59,6 +64,7 @@ jobs:
       - name: 학생 피드백 확인
         env:
           MODE: ${{ inputs.mode || 'run' }}
+          SINCE: ${{ inputs.since }}
           WIX_COOKIES: ${{ secrets.WIX_COOKIES }}
           WIX_EMAIL: ${{ secrets.WIX_EMAIL }}
           WIX_PASSWORD: ${{ secrets.WIX_PASSWORD }}
@@ -80,6 +86,7 @@ jobs:
         run: |
           case "$MODE" in
             test-notify) node src/index.js --test-notify ;;
+            resend)      node src/index.js "--resend-since=$SINCE" ;;
             dry-run)     node src/index.js --dry-run ;;
             *)           node src/index.js ;;
           esac
