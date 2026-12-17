@@ -50,7 +50,11 @@ async function resendSince(cfg, sinceRaw, { listOnly = false } = {}) {
   if (missing.length) throw new Error(`설정이 비어 있습니다: ${missing.join(', ')}`);
   const state = await loadState(cfg.statePath, cfg.stateSecret, log);
   const { submissions } = await fetchSubmissions(cfg, { storageState: startingSession(cfg, state), log, debugDir: 'debug' });
-  const subs = selectMatches(submissions, cfg)
+  // --all-students: 대상 학생과 상관없이 전체(목록만 쓸 때만). 이름은 암호화 파일에만 들어갑니다.
+  const pool = listOnly && args.has('--all-students')
+    ? submissions.filter((s) => s && typeof s === 'object' && !s.deletedAt)
+    : selectMatches(submissions, cfg);
+  const subs = pool
     .filter((s) => (toDate(s.submittedAt)?.getTime() ?? 0) >= since)
     .sort((a, b) => (toDate(a.submittedAt)?.getTime() ?? 0) - (toDate(b.submittedAt)?.getTime() ?? 0));
   log.info(`다시 보내기: ${new Date(since).toISOString()} 이후 제출 ${subs.length}건`);
