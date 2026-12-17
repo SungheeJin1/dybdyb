@@ -7,13 +7,14 @@
 //   node src/index.js --test-notify   테스트 푸시 한 건만 보냄
 
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { loadConfig, missingSettings } from './config.js';
 import { parseCookies } from './cookies.js';
-import { baselineReason, findNew, previousStatuses, selectMatches, statusFilterKey, submissionKey, toDate } from './match.js';
+import { baselineReason, findNew, previousStatuses, selectMatches, statusFilterKey, submissionKey, toDate, STATUS_LABELS, submissionStatus } from './match.js';
 import { formatDigest, formatSubmission, sendPush } from './notify.js';
 import { LoginError, fetchSubmissions } from './site.js';
-import { loadState, pruneSeen, saveState } from './state.js';
+import { encryptState, loadState, pruneSeen, saveState } from './state.js';
 import { selectEnlist, toEnlistItems, writeEnlist } from './enlist.js';
 
 const args = new Set(process.argv.slice(2));
@@ -42,7 +43,7 @@ async function testNotify(cfg) {
 
 // 지정한 시각 이후 제출을 (이미 알렸어도) 한 알림으로 다시 보냅니다. 상태는 바꾸지 않습니다.
 // 폰 앱을 다시 깔아 알림을 놓쳤을 때 씁니다.
-async function resendSince(cfg, sinceRaw) {
+async function resendSince(cfg, sinceRaw, { listOnly = false } = {}) {
   const since = Date.parse(sinceRaw);
   if (Number.isNaN(since)) throw new Error(`다시 보낼 기준 시각이 올바르지 않습니다: ${sinceRaw}`);
   const missing = missingSettings(cfg);
@@ -53,6 +54,19 @@ async function resendSince(cfg, sinceRaw) {
     .filter((s) => (toDate(s.submittedAt)?.getTime() ?? 0) >= since)
     .sort((a, b) => (toDate(a.submittedAt)?.getTime() ?? 0) - (toDate(b.submittedAt)?.getTime() ?? 0));
   log.info(`다시 보내기: ${new Date(since).toISOString()} 이후 제출 ${subs.length}건`);
+  // 목록만: 푸시 대신 ENLIST_KEY로 암호화한 파일(RESEND_OUT)로 씁니다(공개 로그에는 건수만).
+  if (listOnly) {
+    const out = process.env.RESEND_OUT;
+    if (!out || !cfg.enlist.key) throw new Error('목록 파일을 쓰려면 RESEND_OUT과 ENLIST_KEY가 필요합니다.');
+    const items = subs.map((s) => ({
+      name: s.studentName, title: s.title, attemptNo: s.attemptNo ?? null,
+      status: STATUS_LABELS[submissionStatus(s)], submittedAt: toDate(s.submittedAt)?.toISOString() ?? null,
+    }));
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, encryptState({ version: 1, since: new Date(since).toISOString(), items }, cfg.enlist.key));
+    log.info('목록 파일을 썼습니다.');
+    return;
+  }
   if (!subs.length) {
     await sendPush(cfg, { title: '다시 보낼 제출 없음', message: '지정한 시각 이후 대상 학생의 제출이 없습니다.', tags: ['white_check_mark'], click: cfg.clickUrl });
     return;
@@ -203,7 +217,7 @@ async function main() {
   const cfg = loadConfig();
   if (args.has('--test-notify')) return testNotify(cfg);
   const resend = process.argv.slice(2).find((a) => a.startsWith('--resend-since='));
-  if (resend) return resendSince(cfg, resend.split('=')[1]);
+  if (resend) return resendSince(cfg, resend.split('=')[1], { listOnly: args.has('--list-only') });
   return run(cfg, { dryRun: args.has('--dry-run'), verbose: args.has('--verbose') });
 }
 

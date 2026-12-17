@@ -14,6 +14,7 @@ on:
           - test-notify
           - dry-run
           - resend
+          - resend-list
       since:
         description: 'resend일 때: 이 시각 이후 제출을 다시 보냄 (예: 2026-12-16T00:00:00+09:00)'
         type: string
@@ -87,6 +88,7 @@ jobs:
           case "$MODE" in
             test-notify) node src/index.js --test-notify ;;
             resend)      node src/index.js "--resend-since=$SINCE" ;;
+            resend-list) RESEND_OUT=.enlist/resend.bin node src/index.js "--resend-since=$SINCE" --list-only ;;
             dry-run)     node src/index.js --dry-run ;;
             *)           node src/index.js ;;
           esac
@@ -111,6 +113,21 @@ jobs:
             commit -q -m 'Update encrypted enlist list'
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" enlist-data
           echo '도장판 목록을 올렸습니다.'
+
+      # resend-list: 암호화한 목록을 resend-data 브랜치에 올립니다(커밋 1개로 덮어씀).
+      - name: 다시 보낼 목록 올리기
+        if: always() && inputs.mode == 'resend-list' && hashFiles('.enlist/resend.bin') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          tmp=$(mktemp -d)
+          cp .enlist/resend.bin "$tmp/"
+          cd "$tmp"
+          git init -q -b resend-data
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' add resend.bin
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q -m 'Encrypted resend list'
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" resend-data
 
       - name: 상태 저장
         if: always() && hashFiles('.state/state.bin') != ''
