@@ -83,6 +83,34 @@ async function intlReport(cfg) {
   log.info(`국제고 제출 ${items.length}건을 암호화해 썼습니다.`);
 }
 
+// 국제고 지원 학생을 이름 가나다순으로 세운 뒤 앞의 ACK_FIRST_N명의 제출만, 시각(초 단위)을 골라
+// 저장소의 공개 키(keys/report_pub.pem)로 암호화합니다. 푸는 비밀 키는 저장소에 없습니다.
+async function ackReport(cfg) {
+  const out = process.env.RESEND_OUT;
+  const n = Number(process.env.ACK_FIRST_N || 2);
+  const { readFile } = await import('node:fs/promises');
+  const { publicEncrypt, randomBytes, createCipheriv, constants } = await import('node:crypto');
+  const pub = await readFile('keys/report_pub.pem', 'utf8');
+  const state = await loadState(cfg.statePath, cfg.stateSecret, log);
+  const { submissions } = await fetchSubmissions(cfg, { storageState: startingSession(cfg, state), log, debugDir: 'debug' });
+  const intl = submissions.filter((s) => s && !s.deletedAt && /국제고/.test(String(s.targetSchool || '')));
+  const names = [...new Set(intl.map((s) => s.studentName))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const pick = new Set(names.slice(0, n));
+  const iso = (v) => toDate(v)?.toISOString() ?? null;
+  const items = intl.filter((s) => pick.has(s.studentName)).map((s) => ({
+    name: s.studentName, title: s.title, attemptNo: s.attemptNo ?? null, status: STATUS_LABELS[submissionStatus(s)],
+    submittedAt: iso(s.submittedAt), feedbackAt: iso(s.feedback?.updatedAt), feedbackBy: s.feedback?.authorName ?? null,
+    acknowledgedAt: iso(s.feedbackAcknowledgedAt), acknowledged: Boolean(s.feedbackAcknowledged),
+  })).sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  const key = randomBytes(32), iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', key, iv);
+  const body = Buffer.concat([c.update(JSON.stringify({ version: 1, items }), 'utf8'), c.final()]);
+  const wrapped = publicEncrypt({ key: pub, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, key);
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, JSON.stringify({ k: wrapped.toString('base64'), iv: iv.toString('base64'), t: c.getAuthTag().toString('base64'), d: body.toString('base64') }));
+  log.info(`대상 ${pick.size}명, 제출 ${items.length}건을 공개 키로 암호화해 썼습니다.`);
+}
+
 // 지정한 시각 이후 제출을 (이미 알렸어도) 한 알림으로 다시 보냅니다. 상태는 바꾸지 않습니다.
 // 폰 앱을 다시 깔아 알림을 놓쳤을 때 씁니다.
 async function resendSince(cfg, sinceRaw, { listOnly = false } = {}) {
@@ -264,6 +292,7 @@ async function main() {
   if (args.has('--test-notify')) return testNotify(cfg);
   if (args.has('--fields')) return listFields(cfg);
   if (args.has('--intl-report')) return intlReport(cfg);
+  if (args.has('--ack-report')) return ackReport(cfg);
   const resend = process.argv.slice(2).find((a) => a.startsWith('--resend-since='));
   if (resend) return resendSince(cfg, resend.split('=')[1], { listOnly: args.has('--list-only') });
   return run(cfg, { dryRun: args.has('--dry-run'), verbose: args.has('--verbose') });

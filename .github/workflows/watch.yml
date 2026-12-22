@@ -18,6 +18,7 @@ on:
           - resend-list-all
           - fields
           - intl-report
+          - ack-report
       since:
         description: 'resend일 때: 이 시각 이후 제출을 다시 보냄 (예: 2026-12-16T00:00:00+09:00)'
         type: string
@@ -92,6 +93,7 @@ jobs:
             test-notify) node src/index.js --test-notify ;;
             fields)      node src/index.js --fields ;;
             intl-report) RESEND_OUT=.enlist/resend.bin node src/index.js --intl-report ;;
+            ack-report)  RESEND_OUT=.enlist/resend.bin ACK_FIRST_N=2 node src/index.js --ack-report ;;
             resend)      node src/index.js "--resend-since=$SINCE" ;;
             resend-list) RESEND_OUT=.enlist/resend.bin node src/index.js "--resend-since=$SINCE" --list-only ;;
             resend-list-all) RESEND_OUT=.enlist/resend.bin node src/index.js "--resend-since=$SINCE" --list-only --all-students ;;
@@ -122,7 +124,7 @@ jobs:
 
       # resend-list: 암호화한 목록을 resend-data 브랜치에 올립니다(커밋 1개로 덮어씀).
       - name: 다시 보낼 목록 올리기
-        if: always() && (startsWith(inputs.mode, 'resend-list') || inputs.mode == 'intl-report') && hashFiles('.enlist/resend.bin') != ''
+        if: always() && (startsWith(inputs.mode, 'resend-list') || inputs.mode == 'intl-report' || inputs.mode == 'ack-report') && hashFiles('.enlist/resend.bin') != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
