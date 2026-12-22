@@ -62,6 +62,27 @@ async function listFields(cfg) {
   for (const [k, n] of [...counts].sort()) console.log(`  ${k}  (${n})`);
 }
 
+// 지원 학교에 '국제고'가 들어간 제출만, 시각·선생님 이름 항목만 골라 ENLIST_KEY로 암호화해 씁니다(피드백 본문 제외).
+async function intlReport(cfg) {
+  const out = process.env.RESEND_OUT;
+  if (!out || !cfg.enlist.key) throw new Error('RESEND_OUT과 ENLIST_KEY가 필요합니다.');
+  const state = await loadState(cfg.statePath, cfg.stateSecret, log);
+  const { submissions } = await fetchSubmissions(cfg, { storageState: startingSession(cfg, state), log, debugDir: 'debug' });
+  const iso = (v) => toDate(v)?.toISOString() ?? null;
+  const items = submissions
+    .filter((s) => s && !s.deletedAt && /국제고/.test(String(s.targetSchool || '')))
+    .map((s) => ({
+      name: s.studentName, studentNo: s.studentNo, targetSchool: s.targetSchool, title: s.title, attemptNo: s.attemptNo ?? null,
+      status: STATUS_LABELS[submissionStatus(s)], submittedAt: iso(s.submittedAt),
+      feedbackAt: iso(s.feedback?.updatedAt), feedbackBy: s.feedback?.authorName ?? null,
+      acknowledgedAt: iso(s.feedbackAcknowledgedAt), acknowledged: Boolean(s.feedbackAcknowledged),
+    }))
+    .sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, encryptState({ version: 1, items }, cfg.enlist.key));
+  log.info(`국제고 제출 ${items.length}건을 암호화해 썼습니다.`);
+}
+
 // 지정한 시각 이후 제출을 (이미 알렸어도) 한 알림으로 다시 보냅니다. 상태는 바꾸지 않습니다.
 // 폰 앱을 다시 깔아 알림을 놓쳤을 때 씁니다.
 async function resendSince(cfg, sinceRaw, { listOnly = false } = {}) {
@@ -242,6 +263,7 @@ async function main() {
   const cfg = loadConfig();
   if (args.has('--test-notify')) return testNotify(cfg);
   if (args.has('--fields')) return listFields(cfg);
+  if (args.has('--intl-report')) return intlReport(cfg);
   const resend = process.argv.slice(2).find((a) => a.startsWith('--resend-since='));
   if (resend) return resendSince(cfg, resend.split('=')[1], { listOnly: args.has('--list-only') });
   return run(cfg, { dryRun: args.has('--dry-run'), verbose: args.has('--verbose') });
