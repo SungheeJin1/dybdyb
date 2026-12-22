@@ -41,6 +41,27 @@ async function testNotify(cfg) {
   log.info('테스트 푸시를 보냈습니다.');
 }
 
+// 제출 데이터에 어떤 항목(키)이 있는지 이름과 개수만 출력합니다(값은 출력하지 않음).
+async function listFields(cfg) {
+  const state = await loadState(cfg.statePath, cfg.stateSecret, log);
+  const { submissions } = await fetchSubmissions(cfg, { storageState: startingSession(cfg, state), log, debugDir: 'debug' });
+  const counts = new Map();
+  const add = (k, v) => {
+    const t = Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
+    const key = `${k} : ${t}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  };
+  for (const s of submissions) {
+    for (const [k, v] of Object.entries(s || {})) {
+      add(k, v);
+      if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k2, v2] of Object.entries(v)) add(`${k}.${k2}`, v2);
+      if (Array.isArray(v) && v[0] && typeof v[0] === 'object') for (const [k2, v2] of Object.entries(v[0])) add(`${k}[].${k2}`, v2);
+    }
+  }
+  log.info(`제출 ${submissions.length}건의 항목:`);
+  for (const [k, n] of [...counts].sort()) console.log(`  ${k}  (${n})`);
+}
+
 // 지정한 시각 이후 제출을 (이미 알렸어도) 한 알림으로 다시 보냅니다. 상태는 바꾸지 않습니다.
 // 폰 앱을 다시 깔아 알림을 놓쳤을 때 씁니다.
 async function resendSince(cfg, sinceRaw, { listOnly = false } = {}) {
@@ -220,6 +241,7 @@ async function notifyErrorThrottled(cfg, state, err, now) {
 async function main() {
   const cfg = loadConfig();
   if (args.has('--test-notify')) return testNotify(cfg);
+  if (args.has('--fields')) return listFields(cfg);
   const resend = process.argv.slice(2).find((a) => a.startsWith('--resend-since='));
   if (resend) return resendSince(cfg, resend.split('=')[1], { listOnly: args.has('--list-only') });
   return run(cfg, { dryRun: args.has('--dry-run'), verbose: args.has('--verbose') });
